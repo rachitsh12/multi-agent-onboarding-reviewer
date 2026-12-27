@@ -40,7 +40,7 @@ export function evaluatePolicy({ mode, caseData, reports, recommendation, review
     rule('no_serious_findings', 'No high or critical findings', serious.length === 0, serious.join(', ') || 'none'),
     rule('confidence', `Lowest agent confidence is at least ${MIN_AUTO_CONFIDENCE}`, confidence >= MIN_AUTO_CONFIDENCE, confidence.toFixed(2)),
     rule('raw_screening', 'Raw case data shows no sanctions, PEP or adverse media flag',
-      indicators.sanctionsScreening === 'clear' && !indicators.politicallyExposed && !indicators.adverseMedia, `sanctions: ${indicators.sanctionsScreening}`),
+      indicators.sanctionsScreening === 'clear' && !indicators.politicallyExposed && !indicators.adverseMedia, `sanctions ${indicators.sanctionsScreening}, PEP ${indicators.politicallyExposed ? 'yes' : 'no'}, adverse media ${indicators.adverseMedia ? 'yes' : 'no'}`),
     rule('raw_identity', 'Raw case data shows a valid ID with a matching date of birth',
       caseData.identity.expiryDate >= reviewDate && caseData.identity.dateOfBirthOnDocument === caseData.profile.dateOfBirth, `expires ${caseData.identity.expiryDate}`),
   ];

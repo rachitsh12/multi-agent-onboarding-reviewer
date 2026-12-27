@@ -57,7 +57,7 @@ export class Supervisor {
       repository.transaction(() => {
         repository.saveOutcome(runId, reports, outcome);
         repository.addTrace(runId, 'policy_evaluated', 'policy_gate',
-          policy.disposition === 'auto_execute' ? 'All rules passed: automatic execution authorised' : `Human review needed: ${policy.reasons.join('; ')}`);
+          policy.disposition === 'auto_execute' ? 'All rules passed: automatic execution authorised' : `Human review needed. Rules not met: ${policy.reasons.join('; ')}`);
         if (policy.disposition === 'auto_execute') {
           executeAction(repository, caseId, runId, { by: 'policy', decision: 'approve' });
           repository.transition(runId, 'RUNNING', 'COMPLETED');

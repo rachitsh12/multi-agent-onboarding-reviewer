@@ -219,7 +219,7 @@ export const mockReasoning: Reasoning = {
     const concerns: string[] = [];
     const nextSteps: string[] = [];
     if (unavailable.length > 0) {
-      concerns.push(`no result from ${unavailable.map(label).join(', ')}`);
+      concerns.push(`there is no result from ${unavailable.map(label).join(', ')}`);
       nextSteps.push(`Check manually: ${unavailable.map(label).join(', ')}`);
     }
     if (completeness?.status === 'incomplete') {
