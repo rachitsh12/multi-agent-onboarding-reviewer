@@ -1,6 +1,6 @@
 # Multi-Agent Onboarding Case Reviewer
 
-Four specialised AI agents review a synthetic banking onboarding case. A supervisor coordinates them, and the app produces an explained recommendation: **approve**, **reject** or **refer for manual review**. A separate policy gate decides whether that recommendation may be acted on without a person.
+Four specialised AI agents review a synthetic banking onboarding case. A supervisor coordinates them, and the app produces an explained recommendation: **approve**, **reject** or **refer for manual review**. The AI explains the reasons for and against every case, but **a person always decides** whether the applicant is genuine or fake, unless an administrator unlocks automatic decisions.
 
 All data is synthetic. Account opening is simulated.
 
@@ -24,11 +24,15 @@ If port 4000 is taken, copy `.env.example` to `.env` and change `PORT`. If 5173 
 
 ### Suggested demo
 
-1. **Amelia Hartwell**, approval required: recommended for approval, but waits for you.
-2. **Jon Fairweather**, exception only: the risk agent asks the identity agent a follow-up question, the answer lowers the risk score, and the case completes automatically.
-3. **Helena Fictive**, exception only: referred because of risk.
-4. **Orson Testovich**: confirmed sanctions match. Even a person cannot approve it.
-5. Any case with **Simulate a problem**: shows retries, then a safe referral.
+With the default settings (human guardrail on):
+
+1. **Amelia Hartwell**: the AI recommends approval and explains why, but waits for you.
+2. **Marcus Placeholder**: the AI thinks the applicant looks fake. Judge the case fake, and approval is blocked.
+3. **Jon Fairweather**: the risk agent asks the identity agent a follow-up question, and the answer lowers the risk score.
+4. **Orson Testovich**: looks genuine but has a confirmed sanctions match, so even a person cannot approve the case.
+5. Any open case with **Simulate a problem**: shows retries, then a safe referral.
+
+To show the second autonomy mode, set `ALLOW_AUTOMATIC_DECISIONS=true` in `.env`, restart, and review a clean case with **Human review only on exception**.
 
 You can also create a case with the form or upload [samples/expired-documents.json](samples/expired-documents.json).
 
@@ -56,7 +60,7 @@ React UI ── HTTP ── Express API ── Supervisor ── Agent runner �
 | Document Completeness | Is the evidence sufficient? | Document details, customer type | Complete or incomplete, missing and unusable documents |
 | Identity Consistency | Does the declared identity match the evidence? | Declared details, documents, optional follow-up question | Status and a check per field |
 | Risk Indicator | How risky is this customer? | Risk indicators and both reports above | Level, score, factors, optional follow-up request |
-| Recommendation | What should the bank do, and why? | The three reports only, never raw case data | Recommendation, rationale, cited findings, next steps |
+| Recommendation | What should the bank do, and why? | The three reports only, never raw case data | Recommendation, genuine/fake view, reasons for and against, next steps |
 
 Each agent is defined in [registry.ts](server/src/agents/registry.ts) with a goal, role, instructions, input schema, output schema and a `verify` step. `verify` catches what a schema cannot, such as a status that contradicts its own details or a citation of a finding that does not exist.
 
@@ -65,7 +69,7 @@ Each agent is defined in [registry.ts](server/src/agents/registry.ts) with a goa
 1. Completeness and Identity run in parallel.
 2. Risk receives both reports. If a name variation is unexplained, it can ask for one follow-up identity check. The supervisor grants it, and Risk then reassesses.
 3. Recommendation weighs the three reports.
-4. The policy gate applies ten rules to the reports and the raw case.
+4. The policy gate applies eleven rules to the reports and the raw case.
 5. The case is either executed automatically or sent to a person.
 
 **States:** `PENDING → RUNNING → AWAITING_HUMAN → COMPLETED`. `RUNNING` can also go straight to `COMPLETED`. A run ends as `FAILED` on an internal error or restart, and as `SUPERSEDED` when a newer review replaces it. Illegal transitions are rejected.
@@ -80,8 +84,17 @@ Each agent is defined in [registry.ts](server/src/agents/registry.ts) with a goa
 
 | Mode | Behaviour |
 |---|---|
-| Human approval required | A person decides every case |
-| Human review only on exception | Approvals that pass every policy rule are automatic. Everything else, including every rejection, goes to a person |
+| Human approval required (default) | A person decides every case |
+| Human review only on exception (locked by default) | Approvals that pass every policy rule are automatic. Everything else, including every rejection, goes to a person |
+
+**Human guardrail:** on by default. While it is on:
+
+- No case can finish without a person. The API refuses exception-only mode, and the policy gate blocks automatic execution as a second check.
+- The reviewer must judge the applicant genuine or fake and give a reason. No answer is preselected.
+- A case judged fake cannot be approved, and neither can a confirmed sanctions match.
+- The AI must cite every finding from the specialists. An answer that leaves out a concern is refused and retried.
+
+Only the server setting `ALLOW_AUTOMATIC_DECISIONS=true` unlocks automatic decisions. It cannot be changed from the UI.
 
 **Recommendation versus action:** the action executor accepts an authorisation from the policy gate or a person, never an AI output. The gate re-checks sanctions, PEP, adverse media, ID expiry and date of birth against the raw case.
 
@@ -98,14 +111,16 @@ Each agent is defined in [registry.ts](server/src/agents/registry.ts) with a goa
 
 - Select, create or upload a case
 - Four agents, supervisor, typed hand-offs and a bounded follow-up loop
-- Both autonomy modes, with human decisions and reasons
+- Explained reasons for and against every case, with an AI view on whether the applicant is genuine
+- Human guardrail with a required genuine/fake judgement
+- Both autonomy modes
 - Retries, timeouts, fallback and on-demand failure simulation
 - Agent findings, policy rules, execution trace and final outcome in the UI
-- Automated tests covering both modes, each agent failing in three ways, wrong AI output, the policy gate and the API
+- Automated tests covering the guardrail, both modes, each agent failing in three ways, wrong AI output, the policy gate and the API
 
 ## Known limitations
 
-- **The AI is mocked.** Agent reasoning is deterministic TypeScript behind the `AiProvider` interface. System prompts and JSON schemas are already passed to it, but no real model has been connected or evaluated.
+- **The AI is mocked.** Agent reasoning and explanations are deterministic TypeScript behind the `AiProvider` interface. System prompts and JSON schemas are already passed to it, but no real model has been connected or evaluated.
 - There is no login. The reviewer's name is typed in and not verified.
 - Runs execute inside the API process. A restart marks active runs as failed rather than resuming them.
 - The UI polls for progress.
@@ -115,6 +130,7 @@ Each agent is defined in [registry.ts](server/src/agents/registry.ts) with a goa
 
 - **Untrusted model output:** validated and verified before use, and unable to trigger an action by itself.
 - **Prompt injection:** case text is passed as data and prompts say to ignore instructions inside it. The policy gate is the real safeguard because it does not rely on the model.
+- **Human guardrail:** stays on unless a server setting is changed.
 - **Least privilege:** each agent receives only the part of the case it needs.
 - **Input:** API requests are schema-checked and size-limited, and SQL is parameterised.
 - **Exposure:** the API listens on localhost only because it has no authentication. `.env` and database files are ignored by git.
@@ -136,8 +152,8 @@ The app already records whether people agreed with each approve or reject recomm
 
 | Stage | What is automatic | Evidence needed to move on |
 |---|---|---|
-| 1. Approval required (built) | Nothing | High agreement over a meaningful sample, with no serious misses |
-| 2. Exception only (built) | Clean, low-risk approvals | Random checks of automatic approvals stay clean |
+| 1. Guardrail on, approval required (built, default) | Nothing | High agreement over a meaningful sample, with no serious misses |
+| 2. Guardrail unlocked, exception only (built) | Clean, low-risk approvals | Random checks of automatic approvals stay clean |
 | 3. Wider limits | Requests for missing documents, slightly higher risk scores | Stable results for each customer segment |
 | 4. Supervised autonomy | Most standard cases | Independent model risk review |
 
@@ -145,6 +161,11 @@ At every stage: widen one rule at a time, test it in shadow mode first, keep sam
 
 ## AI tools and personal decisions
 
-**Tool used:** Claude Code (Claude Opus 5.6). It proposed the architecture and wrote the code, tests and this README. Commits it made carry a `Co-Authored-By` line.
+**Tool used:** Claude Code (Claude Opus 5.6). It proposed the initial architecture and wrote the code, tests and this README. Commits it made carry a `Co-Authored-By` line.
 
-**Candidate's decisions:** _to be completed by the candidate before submission._
+**Decisions made by the candidate:**
+
+- A person must always decide whether a case is genuine or fake, so the AI only advises.
+- The AI must give its reasons for every case.
+- The guardrail is on by default. Exception-only mode exists but needs an administrator setting to unlock it.
+- The AI is mocked, so the project runs without an API key.
