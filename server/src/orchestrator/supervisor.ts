@@ -19,11 +19,15 @@ export class Supervisor {
     private readonly repository: Repository,
     private readonly provider: AiProvider,
     private readonly limits: Limits,
+    private readonly automaticDecisionsAllowed: boolean,
   ) {}
 
   /** Creates the run and returns at once; `done` settles when the workflow stops. */
   start(caseId: string, { mode, fault = null }: StartRunRequest): { runId: string; done: Promise<void> } {
     const { repository } = this;
+    if (mode === 'exception_only' && !this.automaticDecisionsAllowed) {
+      throw new ConflictError('The human guardrail is on: a person must decide every case');
+    }
     const runId = repository.transaction(() => {
       const existing = repository.getCase(caseId);
       if (existing.action) throw new ConflictError('This case has already been actioned');
@@ -51,7 +55,10 @@ export class Supervisor {
       const reports = await this.collectReports(caseData, reviewDate, ctx);
       const { recommendation, source } = await this.recommend(reports, ctx);
 
-      const policy = evaluatePolicy({ mode: repository.getRun(runId).mode, caseData, reports, recommendation, reviewDate });
+      const policy = evaluatePolicy({
+        mode: repository.getRun(runId).mode, automaticDecisionsAllowed: this.automaticDecisionsAllowed,
+        caseData, reports, recommendation, reviewDate,
+      });
       const outcome: RunOutcome = { recommendation, source, policy };
 
       repository.transaction(() => {
@@ -137,6 +144,7 @@ export class Supervisor {
       recommendation: 'refer',
       rationale: `The Recommendation Agent could not deliver (${result.reason}). The supervisor refers the case to a person by default.`,
       confidence: 0,
+      authenticity: { assessment: 'uncertain', explanation: 'No AI assessment was made. Judge this from the specialist reports.' },
       basis: [],
       nextSteps: ['Review the specialist reports directly', 'Re-run the review once the agent is available'],
     };
@@ -154,12 +162,12 @@ export class Supervisor {
     repository.transaction(() => {
       const run = repository.getRun(runId);
       if (run.status !== 'AWAITING_HUMAN') throw new ConflictError(`Run is ${run.status}, not awaiting a decision`);
-      const block = humanDecisionBlock(repository.getCase(run.caseId).data, request.decision);
+      const block = humanDecisionBlock(repository.getCase(run.caseId).data, request);
       if (block) throw new ConflictError(block);
 
       const agreedWithAi = run.recommendation === null || run.recommendation === 'refer' ? null : run.recommendation === request.decision;
       repository.addHumanDecision(runId, { ...request, agreedWithAi, decidedAt: new Date().toISOString() });
-      repository.addTrace(runId, 'human_decision', `human:${request.reviewer}`, `${request.decision}: ${request.note}`);
+      repository.addTrace(runId, 'human_decision', `human:${request.reviewer}`, `Judged ${request.authenticity}; ${request.decision}: ${request.note}`);
       executeAction(repository, run.caseId, runId, { by: 'human', reviewer: request.reviewer, decision: request.decision });
       repository.transition(runId, 'AWAITING_HUMAN', 'COMPLETED');
     });

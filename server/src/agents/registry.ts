@@ -97,11 +97,12 @@ const recommendation: AgentDefinition<'recommendation'> = {
   goal: 'Weigh the specialist reports into one explained recommendation.',
   role: 'Final adviser. Sees only specialist reports, never raw case data, and has no ability to execute anything.',
   receives: 'All three specialist reports (or notice that one is unavailable)',
-  returns: 'Approve, reject or refer, with rationale, cited findings and next steps',
+  returns: 'Approve, reject or refer, a genuine/fake assessment, reasons for and against, and next steps',
   instructions: [
     'Never approve if a report is unavailable, documents are incomplete, identity is inconsistent or risk is not low.',
     'Reject only for prohibited risk or an identity that cannot be established. Otherwise refer.',
-    'Cite findings using the exact agent name and finding code from the reports.',
+    'Give reasons for and against on every case. Cite every finding, using its exact agent name and code, and explain why it matters.',
+    'Assess whether the applicant looks genuine or fake from identity evidence only. This is advice: a person decides.',
   ],
   inputSchema: recommendationInputSchema,
   outputSchema: recommendationOutputSchema,
@@ -111,7 +112,12 @@ const recommendation: AgentDefinition<'recommendation'> = {
     const problems = output.basis
       .filter((b) => !known.has(`${b.agent}:${b.findingCode}`))
       .map((b) => `cites a finding that does not exist: ${b.agent}:${b.findingCode}`);
-    if (known.size > 0 && output.basis.length === 0) problems.push('no findings cited');
+    const cited = new Set(output.basis.map((b) => `${b.agent}:${b.findingCode}`));
+    for (const key of known) if (!cited.has(key)) problems.push(`leaves out a finding: ${key}`);
+    const looksGenuine = output.authenticity.assessment === 'likely_genuine';
+    if (looksGenuine && (input.identity.status !== 'ok' || input.identity.output.status === 'inconsistent')) {
+      problems.push('cannot call the applicant likely genuine without a consistent identity report');
+    }
     if (output.recommendation === 'approve' && reports.some((r) => r.status === 'unavailable')) problems.push('cannot approve with a report unavailable');
     return problems;
   },

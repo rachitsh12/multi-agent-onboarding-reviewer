@@ -33,7 +33,26 @@ export class Repository {
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
+    this.upgradeFromVersion1();
     this.db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  }
+
+  /** Version 1 had no authenticity judgement. Upgrades old databases in place, keeping their data. */
+  private upgradeFromVersion1(): void {
+    const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as Row;
+    const exists = this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'human_decisions'").get();
+    if (!exists || Number(version) >= 2) return;
+    this.transaction(() => {
+      this.db.exec("ALTER TABLE human_decisions ADD COLUMN authenticity TEXT CHECK (authenticity IN ('genuine', 'fake'))");
+      const rows = this.db.prepare('SELECT id, outcome_json FROM runs WHERE outcome_json IS NOT NULL').all() as Row[];
+      for (const row of rows) {
+        const outcome = parse<RunOutcome>(row['outcome_json'])!;
+        outcome.recommendation.authenticity ??= { assessment: 'uncertain', explanation: 'Not assessed: this review predates the authenticity check.' };
+        for (const reason of outcome.recommendation.basis) reason.explanation ??= reason.findingCode.toLowerCase().replaceAll('_', ' ');
+        this.db.prepare('UPDATE runs SET outcome_json = ? WHERE id = ?').run(JSON.stringify(outcome), String(row['id']));
+      }
+      this.db.exec('PRAGMA user_version = 2');
+    });
   }
 
   close(): void {
@@ -163,6 +182,7 @@ export class Repository {
       humanDecision: decision
         ? {
             decision: decision['decision'] as HumanDecision['decision'],
+            authenticity: decision['authenticity'] == null ? null : (decision['authenticity'] as HumanDecision['authenticity']),
             reviewer: String(decision['reviewer']),
             note: String(decision['note']),
             decidedAt: String(decision['decided_at']),
@@ -213,9 +233,9 @@ export class Repository {
   addHumanDecision(runId: string, d: HumanDecision): void {
     this.db
       .prepare(
-        'INSERT INTO human_decisions (run_id, decision, reviewer, note, agreed_with_ai, decided_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO human_decisions (run_id, decision, authenticity, reviewer, note, agreed_with_ai, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(runId, d.decision, d.reviewer, d.note, d.agreedWithAi == null ? null : Number(d.agreedWithAi), d.decidedAt);
+      .run(runId, d.decision, d.authenticity, d.reviewer, d.note, d.agreedWithAi == null ? null : Number(d.agreedWithAi), d.decidedAt);
   }
 
   /* ---------- actions ---------- */

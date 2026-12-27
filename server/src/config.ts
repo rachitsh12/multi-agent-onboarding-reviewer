@@ -13,6 +13,7 @@ const envSchema = z.object({
   AGENT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   RETRY_BASE_DELAY_MS: z.coerce.number().int().min(0).default(300),
   RUN_DEADLINE_MS: z.coerce.number().int().positive().default(60_000),
+  ALLOW_AUTOMATIC_DECISIONS: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   ENABLE_FAULT_INJECTION: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
 });
 
@@ -22,6 +23,7 @@ export const config = {
   port: env.PORT,
   databasePath: env.DATABASE_PATH,
   mockLatencyMs: env.MOCK_LATENCY_MS,
+  automaticDecisionsAllowed: env.ALLOW_AUTOMATIC_DECISIONS,
   faultInjectionEnabled: env.ENABLE_FAULT_INJECTION,
   limits: {
     agentTimeoutMs: env.AGENT_TIMEOUT_MS,

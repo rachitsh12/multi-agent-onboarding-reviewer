@@ -1,7 +1,7 @@
-import type { AgentCard, AgentExecution, AgentName, Finding, RunDetail, RunOutcome } from '@reviewer/shared';
+import type { AgentCard, AgentExecution, AgentName, Finding, HumanDecisionRequest, RunDetail, RunOutcome } from '@reviewer/shared';
 import { useState, type SubmitEvent } from 'react';
 import { api } from './api';
-import { errorText, isActive, MODE_LABEL, percent, RECOMMENDATION_LABEL, sentence, time } from './format';
+import { AUTHENTICITY_LABEL, errorText, isActive, MODE_LABEL, percent, RECOMMENDATION_LABEL, sentence, time } from './format';
 
 interface Props { run: RunDetail; agents: AgentCard[]; onDecided: (run: RunDetail) => Promise<void> }
 
@@ -26,6 +26,10 @@ function Outcome({ run, outcome: { recommendation: rec, policy, source }, agents
   const tone = { approve: 'good', reject: 'bad', refer: 'warn' }[rec.recommendation];
   const failed = policy.rules.filter((r) => !r.passed);
   const titleOf = (name: AgentName) => agents.find((a) => a.name === name)?.title ?? name;
+  const reasonsFor = rec.basis.filter((b) => b.effect === 'supports_approval');
+  const reasonsAgainst = rec.basis.filter((b) => b.effect !== 'supports_approval')
+    .sort((a, b) => Number(b.effect === 'blocks_approval') - Number(a.effect === 'blocks_approval'));
+  const unchecked = Object.values(run.reports ?? {}).filter((r) => r.status === 'unavailable');
   return (
     <section className={`outcome ${tone}`}>
       <div className="outcome-grid">
@@ -38,24 +42,34 @@ function Outcome({ run, outcome: { recommendation: rec, policy, source }, agents
           </p>
         </div>
         <div>
+          <h4>Genuine or fake? AI view</h4>
+          <p className="verdict">{AUTHENTICITY_LABEL[rec.authenticity.assessment]}</p>
+          <p>{rec.authenticity.explanation}</p>
+          <p className="muted">Advice only. A person decides.</p>
+        </div>
+        <div>
           <h4>Final outcome</h4>
           <p className="verdict">
             {run.action ? (run.action.type === 'OPEN_ACCOUNT' ? 'Account opened' : 'Application declined')
               : run.status === 'SUPERSEDED' ? 'Replaced by a newer review' : 'Waiting for a person'}
           </p>
           {run.action && (
-            <p>{run.humanDecision ? `Decided by ${run.humanDecision.reviewer}: “${run.humanDecision.note}”` : 'Every policy rule passed, so no person was needed.'}</p>
+            <p>{run.humanDecision ? `${run.humanDecision.authenticity ? `Judged ${run.humanDecision.authenticity} by` : 'Decided by'} ${run.humanDecision.reviewer}: “${run.humanDecision.note}”` : 'Every policy rule passed, so no person was needed.'}</p>
           )}
           <p className="muted">{MODE_LABEL[run.mode]}{run.action && ` · ${run.action.reference} (simulated)`}</p>
         </div>
       </div>
 
+      <div className="reasons">
+        <Reasons title="Reasons for approving" items={reasonsFor} empty="The agents found none." titleOf={titleOf} />
+        <Reasons title="Reasons against" items={reasonsAgainst} empty="The agents found none." titleOf={titleOf} />
+      </div>
+      {unchecked.length > 0 && (
+        <p className="notice bad">Not checked because the agent failed: {unchecked.map((r) => titleOf(r.agent)).join(', ')}. The reasons above are incomplete.</p>
+      )}
+
       {rec.nextSteps.length > 0 && (<><h4>Suggested next steps</h4><ul>{rec.nextSteps.map((s) => <li key={s}>{s}</li>)}</ul></>)}
 
-      <details>
-        <summary>Basis: {rec.basis.length} cited finding{rec.basis.length === 1 ? '' : 's'}</summary>
-        <ul>{rec.basis.map((b, i) => <li key={i}><strong>{sentence(b.effect)}:</strong> {sentence(b.findingCode.toLowerCase())} ({titleOf(b.agent)})</li>)}</ul>
-      </details>
       <details open={failed.length > 0}>
         <summary>Policy gate: {policy.rules.length - failed.length} of {policy.rules.length} rules passed</summary>
         <ul className="rules">
@@ -68,20 +82,41 @@ function Outcome({ run, outcome: { recommendation: rec, policy, source }, agents
   );
 }
 
+interface ReasonsProps { title: string; items: RunOutcome['recommendation']['basis']; empty: string; titleOf: (name: AgentName) => string }
+function Reasons({ title, items, empty, titleOf }: ReasonsProps) {
+  return (
+    <div>
+      <h4>{title} ({items.length})</h4>
+      {items.length === 0 ? <p className="muted">{empty}</p> : (
+        <ul>
+          {items.map((r) => (
+            <li key={`${r.agent}:${r.findingCode}`}>
+              {r.effect === 'blocks_approval' && <strong className="blocker">Serious: </strong>}{r.explanation}
+              <small>{titleOf(r.agent)}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function DecisionForm({ run, onDecided }: Pick<Props, 'run' | 'onDecided'>) {
   const [reviewer, setReviewer] = useState('');
   const [note, setNote] = useState('');
+  const [authenticity, setAuthenticity] = useState<HumanDecisionRequest['authenticity'] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!authenticity) return;
     const submitter = event.nativeEvent.submitter as HTMLButtonElement | null;
     const decision = submitter?.value === 'approve' ? 'approve' : 'reject';
     setBusy(true);
     setError(null);
     try {
-      await onDecided(await api.decide(run.id, { decision, reviewer, note }));
+      await onDecided(await api.decide(run.id, { decision, authenticity, reviewer, note }));
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -91,15 +126,22 @@ function DecisionForm({ run, onDecided }: Pick<Props, 'run' | 'onDecided'>) {
   return (
     <form className="decision" onSubmit={(e) => void submit(e)}>
       <h3>Your decision</h3>
+      <fieldset>
+        <legend>After checking the evidence, is this applicant genuine or fake?</legend>
+        {(['genuine', 'fake'] as const).map((value) => (
+          <label key={value}><input type="radio" name="authenticity" required checked={authenticity === value} onChange={() => setAuthenticity(value)} /> {sentence(value)}</label>
+        ))}
+      </fieldset>
       <div className="form-row">
         <label className="field">Your name<input required minLength={2} maxLength={100} value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
         <label className="field grow">Reason<input required minLength={5} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       {error && <p className="notice bad" role="alert">{error}</p>}
       <div className="buttons">
-        <button type="submit" value="approve" className="primary" disabled={busy}>Approve and open account</button>
+        <button type="submit" value="approve" className="primary" disabled={busy || authenticity === 'fake'}>Approve and open account</button>
         <button type="submit" value="reject" className="danger" disabled={busy}>Reject application</button>
       </div>
+      {authenticity === 'fake' && <p className="muted">A case judged fake can only be rejected.</p>}
     </form>
   );
 }

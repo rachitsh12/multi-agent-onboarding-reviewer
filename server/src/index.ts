@@ -10,9 +10,12 @@ if (repository.countCases() === 0) {
   for (const sample of sampleCases()) repository.createCase(sample.title, sample.data);
 }
 const provider = new MockProvider(config.mockLatencyMs);
-const supervisor = new Supervisor(repository, provider, config.limits);
+const supervisor = new Supervisor(repository, provider, config.limits, config.automaticDecisionsAllowed);
 supervisor.recoverInterruptedRuns();
 
 // Bound to localhost because this demo has no authentication.
-createApp({ repository, supervisor, providerName: provider.name, faultInjectionEnabled: config.faultInjectionEnabled })
+createApp({
+  repository, supervisor, providerName: provider.name,
+  faultInjectionEnabled: config.faultInjectionEnabled, automaticDecisionsAllowed: config.automaticDecisionsAllowed,
+})
   .listen(config.port, '127.0.0.1', () => console.log(`API listening on http://localhost:${config.port}`));

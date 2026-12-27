@@ -44,7 +44,7 @@ function tampering(change: (agent: string, output: Record<string, unknown>) => v
 
 test('invented citations are refused and the reason is fed back on retry', async () => {
   const provider = tampering((agent, output) => {
-    if (agent === 'recommendation') output['basis'] = [{ agent: 'risk_indicator', findingCode: 'MADE_UP', effect: 'supports_approval' }];
+    if (agent === 'recommendation') output['basis'] = [{ agent: 'risk_indicator', findingCode: 'MADE_UP', effect: 'supports_approval', explanation: 'Invented' }];
   });
   const run = await setup({ provider }).review(clean());
   assert.equal(run.outcome?.source, 'supervisor_fallback');

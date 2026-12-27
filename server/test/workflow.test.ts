@@ -17,7 +17,7 @@ test('approval_required: the same clean case waits for a person and nothing is e
   assert.equal(run.recommendation, 'approve');
   assert.equal(run.action, null);
 
-  supervisor.decide(run.id, { decision: 'approve', reviewer: 'Test Reviewer', note: 'Checked and agreed' });
+  supervisor.decide(run.id, { decision: 'approve', authenticity: 'genuine', reviewer: 'Test Reviewer', note: 'Checked and agreed' });
   const decided = repository.getRun(run.id);
   assert.equal(decided.status, 'COMPLETED');
   assert.equal(decided.action?.authorisedBy, 'human:Test Reviewer');
@@ -59,7 +59,7 @@ test('an unexplained name variation goes to a person after one follow-up', async
 test('a confirmed sanctions match cannot be approved, even by a person', async () => {
   const { review, supervisor, repository } = setup();
   const run = await review(sample('Confirmed sanctions match'));
-  assert.throws(() => supervisor.decide(run.id, { decision: 'approve', reviewer: 'Test Reviewer', note: 'Trying anyway' }), /cannot be approved/);
+  assert.throws(() => supervisor.decide(run.id, { decision: 'approve', authenticity: 'genuine', reviewer: 'Test Reviewer', note: 'Trying anyway' }), /cannot be approved/);
   const after = repository.getRun(run.id);
   assert.equal(after.status, 'AWAITING_HUMAN');
   assert.equal(after.humanDecision, null);
@@ -68,7 +68,7 @@ test('a confirmed sanctions match cannot be approved, even by a person', async (
 test('a decision cannot be made twice and an actioned case cannot be reviewed again', async () => {
   const { review, supervisor } = setup();
   const run = await review(sample('Clean applicant'), 'approval_required');
-  const decision = { decision: 'reject', reviewer: 'Test Reviewer', note: 'Not suitable' } as const;
+  const decision = { decision: 'reject', authenticity: 'genuine', reviewer: 'Test Reviewer', note: 'Not suitable' } as const;
   supervisor.decide(run.id, decision);
   assert.throws(() => supervisor.decide(run.id, decision), /not awaiting/);
   assert.throws(() => supervisor.start(run.caseId, { mode: 'exception_only' }), /already been actioned/);

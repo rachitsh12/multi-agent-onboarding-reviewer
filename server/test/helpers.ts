@@ -14,9 +14,9 @@ export function sample(title: string): CaseData {
   return found.data;
 }
 
-export function setup(options: { provider?: AiProvider; limits?: Partial<Limits> } = {}) {
+export function setup(options: { provider?: AiProvider; limits?: Partial<Limits>; automaticDecisionsAllowed?: boolean } = {}) {
   const repository = new Repository(':memory:');
-  const supervisor = new Supervisor(repository, options.provider ?? new MockProvider(0), { ...LIMITS, ...options.limits });
+  const supervisor = new Supervisor(repository, options.provider ?? new MockProvider(0), { ...LIMITS, ...options.limits }, options.automaticDecisionsAllowed ?? true);
   const review = async (data: CaseData, mode: AutonomyMode = 'exception_only', fault: Fault | null = null): Promise<RunDetail> => {
     const caseId = repository.createCase('Test case', data);
     const { runId, done } = supervisor.start(caseId, { mode, fault });

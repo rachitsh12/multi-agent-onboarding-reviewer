@@ -39,6 +39,8 @@ export type StartRunRequest = z.input<typeof startRunSchema>;
 
 export const humanDecisionSchema = z.object({
   decision: z.enum(['approve', 'reject']),
+  /** The person's own judgement of the applicant, required on every case. */
+  authenticity: z.enum(['genuine', 'fake']),
   reviewer: z.string().trim().min(2).max(100),
   note: z.string().trim().min(5).max(1000),
 });
@@ -106,7 +108,9 @@ export interface TraceEvent {
   at: string;
 }
 
-export interface HumanDecision extends HumanDecisionRequest {
+export interface HumanDecision extends Omit<HumanDecisionRequest, 'authenticity'> {
+  /** Null only for decisions recorded before this question existed. */
+  authenticity: HumanDecisionRequest['authenticity'] | null;
   decidedAt: string;
   agreedWithAi: boolean | null;
 }
@@ -169,6 +173,8 @@ export interface AgentCard {
 export interface AppConfig {
   provider: string;
   faultInjectionEnabled: boolean;
+  /** False while the human guardrail is on, which is the default. */
+  automaticDecisionsAllowed: boolean;
   agents: AgentCard[];
 }
 

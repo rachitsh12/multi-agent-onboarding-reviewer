@@ -1,4 +1,4 @@
-import type { AutonomyMode, RecommendationValue, RunStatus } from '@reviewer/shared';
+import type { Authenticity, AutonomyMode, RecommendationValue, RunStatus } from '@reviewer/shared';
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
   PENDING: 'Starting',
@@ -16,6 +16,11 @@ export const RECOMMENDATION_LABEL: Record<RecommendationValue, string> = {
   approve: 'Approve',
   reject: 'Reject',
   refer: 'Refer for manual review',
+};
+export const AUTHENTICITY_LABEL: Record<Authenticity, string> = {
+  likely_genuine: 'Looks genuine',
+  uncertain: 'Not certain',
+  likely_fake: 'Looks fake',
 };
 export const sentence = (value: string) => {
   const text = value.replaceAll('_', ' ');

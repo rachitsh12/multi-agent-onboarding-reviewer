@@ -31,10 +31,10 @@ export function CaseView({ caseId, config, onChanged }: Props) {
     let current = true;
     load()
       .then(async (c) => (c.runs[0] ? api.run(c.runs[0].id) : null))
-      .then((r) => { if (current && r) { setRun(r); setMode(r.mode); } })
+      .then((r) => { if (current && r) { setRun(r); if (config.automaticDecisionsAllowed) setMode(r.mode); } })
       .catch((e: unknown) => { if (current) setError(errorText(e)); });
     return () => { current = false; };
-  }, [load]);
+  }, [load, config.automaticDecisionsAllowed]);
 
   // Poll while agents are working; each response schedules the next request.
   useEffect(() => {
@@ -82,9 +82,15 @@ export function CaseView({ caseId, config, onChanged }: Props) {
         <section className="controls" aria-label="Start a review">
           <fieldset disabled={busy}>
             <legend>Autonomy mode</legend>
-            {(Object.keys(MODE_LABEL) as AutonomyMode[]).map((m) => (
-              <label key={m}><input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} /> {MODE_LABEL[m]}</label>
-            ))}
+            {(Object.keys(MODE_LABEL) as AutonomyMode[]).map((m) => {
+              const locked = m === 'exception_only' && !config.automaticDecisionsAllowed;
+              return (
+                <label key={m} className={locked ? 'muted' : ''}>
+                  <input type="radio" name="mode" checked={mode === m} disabled={locked} onChange={() => setMode(m)} /> {MODE_LABEL[m]}{locked && ' (locked)'}
+                </label>
+              );
+            })}
+            {!config.automaticDecisionsAllowed && <small className="muted">Human guardrail on: a person decides every case.</small>}
           </fieldset>
           {config.faultInjectionEnabled && (
             <label className="field">

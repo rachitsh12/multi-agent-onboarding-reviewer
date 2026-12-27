@@ -6,7 +6,7 @@ import { createApp } from '../src/app';
 import { sample, setup } from './helpers';
 
 const { repository, supervisor } = setup();
-const server = createApp({ repository, supervisor, providerName: 'mock', faultInjectionEnabled: false }).listen(0, '127.0.0.1');
+const server = createApp({ repository, supervisor, providerName: 'mock', faultInjectionEnabled: false, automaticDecisionsAllowed: true }).listen(0, '127.0.0.1');
 await new Promise((resolve) => server.once('listening', resolve));
 after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -23,9 +23,9 @@ test('create, review and decide over HTTP', async () => {
     run = (await (await fetch(`${base}/runs/${run.id}`)).json()) as RunDetail;
   }
   assert.equal(run.status, 'AWAITING_HUMAN');
-  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', reviewer: 'QA', note: '' })).status, 400);
-  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', reviewer: 'QA', note: 'Looks fine' })).status, 200);
-  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', reviewer: 'QA', note: 'Looks fine' })).status, 409);
+  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', authenticity: 'genuine', reviewer: 'QA', note: '' })).status, 400);
+  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', authenticity: 'genuine', reviewer: 'QA', note: 'Looks fine' })).status, 200);
+  assert.equal((await post(`/runs/${run.id}/decision`, { decision: 'approve', authenticity: 'genuine', reviewer: 'QA', note: 'Looks fine' })).status, 409);
 });
 
 test('bad requests get clear status codes', async () => {

@@ -11,13 +11,15 @@ export const MAX_AUTO_RISK_SCORE = 20;
 
 export interface PolicyInput {
   mode: AutonomyMode;
+  /** The human guardrail: false means a person must decide, whatever the mode or the AI says. */
+  automaticDecisionsAllowed: boolean;
   caseData: CaseData;
   reports: SpecialistReports;
   recommendation: RecommendationOutput;
   reviewDate: string;
 }
 
-export function evaluatePolicy({ mode, caseData, reports, recommendation, reviewDate }: PolicyInput): PolicyDecision {
+export function evaluatePolicy({ mode, automaticDecisionsAllowed, caseData, reports, recommendation, reviewDate }: PolicyInput): PolicyDecision {
   const { document_completeness: completeness, identity_consistency: identity, risk_indicator: risk } = reports;
   const all = [completeness, identity, risk];
   const unavailable = all.filter((r) => r.status === 'unavailable').map((r) => r.agent);
@@ -28,6 +30,7 @@ export function evaluatePolicy({ mode, caseData, reports, recommendation, review
 
   const rule = (id: string, description: string, passed: boolean, detail: string): PolicyRule => ({ id, description, passed, detail });
   const rules = [
+    rule('human_guardrail', 'An administrator has unlocked automatic decisions', automaticDecisionsAllowed, automaticDecisionsAllowed ? 'unlocked' : 'locked, a person must decide'),
     rule('mode', 'Autonomy mode allows automatic processing', mode === 'exception_only', mode),
     rule('approve_only', 'Only approvals may be automatic', recommendation.recommendation === 'approve', recommendation.recommendation),
     rule('agents_available', 'Every specialist delivered a valid report', unavailable.length === 0, unavailable.join(', ') || 'all available'),
@@ -49,8 +52,11 @@ export function evaluatePolicy({ mode, caseData, reports, recommendation, review
 }
 
 /** Limits that apply to people too. Returns the reason the decision is blocked, or null. */
-export function humanDecisionBlock(caseData: CaseData, decision: HumanDecisionRequest['decision']): string | null {
-  return decision === 'approve' && caseData.riskIndicators.sanctionsScreening === 'confirmed_match'
-    ? 'A case with a confirmed sanctions match cannot be approved'
-    : null;
+export function humanDecisionBlock(
+  caseData: CaseData, { decision, authenticity }: Pick<HumanDecisionRequest, 'decision' | 'authenticity'>,
+): string | null {
+  if (decision !== 'approve') return null;
+  if (authenticity === 'fake') return 'A case judged fake cannot be approved';
+  if (caseData.riskIndicators.sanctionsScreening === 'confirmed_match') return 'A case with a confirmed sanctions match cannot be approved';
+  return null;
 }

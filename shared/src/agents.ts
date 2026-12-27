@@ -130,6 +130,9 @@ export type RiskOutput = z.infer<typeof riskOutputSchema>;
 export const recommendationValueSchema = z.enum(['approve', 'reject', 'refer']);
 export type RecommendationValue = z.infer<typeof recommendationValueSchema>;
 
+export const authenticitySchema = z.enum(['likely_genuine', 'uncertain', 'likely_fake']);
+export type Authenticity = z.infer<typeof authenticitySchema>;
+
 /** Deliberately contains no raw case data: this agent reasons only over specialist reports. */
 export const recommendationInputSchema = z.object({
   completeness: handoffSchema(completenessOutputSchema),
@@ -142,12 +145,15 @@ export const recommendationOutputSchema = z.object({
   recommendation: recommendationValueSchema,
   rationale: z.string().min(1),
   confidence: z.number().min(0).max(1),
-  /** Every citation must point at a finding a specialist really produced. */
+  /** Advice only: a person makes the genuine/fake decision. Separate from risk, since a risky customer can be genuine. */
+  authenticity: z.object({ assessment: authenticitySchema, explanation: z.string().min(1) }),
+  /** The reasons for and against. Every citation must point at a finding a specialist really produced. */
   basis: z.array(
     z.object({
       agent: agentNameSchema,
       findingCode: z.string(),
       effect: z.enum(['supports_approval', 'raises_concern', 'blocks_approval']),
+      explanation: z.string().min(1),
     }),
   ),
   nextSteps: z.array(z.string()),

@@ -1,4 +1,5 @@
 PRAGMA foreign_keys = ON;
+PRAGMA user_version = 2;
 
 CREATE TABLE IF NOT EXISTS cases (
   id          TEXT PRIMARY KEY,
@@ -55,6 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_trace_run ON trace_events(run_id);
 CREATE TABLE IF NOT EXISTS human_decisions (
   run_id          TEXT PRIMARY KEY REFERENCES runs(id),
   decision        TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
+  authenticity    TEXT CHECK (authenticity IN ('genuine', 'fake')),  -- NULL only for upgraded version 1 rows
   reviewer        TEXT NOT NULL,
   note            TEXT NOT NULL,
   agreed_with_ai  INTEGER,            -- NULL when the AI made no approve/reject call

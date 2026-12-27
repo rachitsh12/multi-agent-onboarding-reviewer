@@ -16,15 +16,16 @@ interface Dependencies {
   supervisor: Supervisor;
   providerName: string;
   faultInjectionEnabled: boolean;
+  automaticDecisionsAllowed: boolean;
 }
 
-export function createApp({ repository, supervisor, providerName, faultInjectionEnabled }: Dependencies): Express {
+export function createApp({ repository, supervisor, providerName, faultInjectionEnabled, automaticDecisionsAllowed }: Dependencies): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/config', (_req, res) => {
-    res.json({ provider: providerName, faultInjectionEnabled, agents: agentCards } satisfies AppConfig);
+    res.json({ provider: providerName, faultInjectionEnabled, automaticDecisionsAllowed, agents: agentCards } satisfies AppConfig);
   });
   app.get('/api/samples', (_req, res) => { res.json(sampleCases()); });
   app.get('/api/metrics', (_req, res) => { res.json(repository.getMetrics()); });

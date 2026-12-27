@@ -2,12 +2,47 @@
  * Deterministic stand-in for an LLM: one reasoning function per agent.
  * It receives only what a real model would receive (the agent's validated input).
  */
-import type { AgentInputs, AgentOutputs, DocumentType, Finding, IdentityCheck, RecommendationOutput, Severity } from '@reviewer/shared';
+import type { AgentInputs, AgentOutputs, Authenticity, DocumentType, Finding, IdentityCheck, RecommendationOutput, Severity } from '@reviewer/shared';
 
 type Reasoning = { [K in keyof AgentInputs]: (input: AgentInputs[K]) => AgentOutputs[K] };
 
 const PROOF_OF_ADDRESS_MAX_AGE_DAYS = 90;
 const HIGH_RISK_JURISDICTIONS = ['zarkovia'];
+
+/** Why each finding matters to the decision. */
+const WHY: Record<string, string> = {
+  NAME_MATCH: 'The applicant and the document holder appear to be the same person.',
+  DATE_OF_BIRTH_MATCH: 'A second identity detail agrees, which makes impersonation less likely.',
+  ADDRESS_MATCH: 'An independent document places the applicant at the declared address.',
+  NAME_MISMATCH: 'This can mean the applicant is using another person\'s document.',
+  NAME_VARIATION: 'It may be a harmless short form or a different person.',
+  NAME_VARIATION_CORROBORATED: 'A harmless short form is the most likely explanation.',
+  NAME_VARIATION_UNEXPLAINED: 'Without support, a different person cannot be ruled out.',
+  DATE_OF_BIRTH_MISMATCH: 'People rarely get their own date of birth wrong, so this is a strong warning sign.',
+  ADDRESS_MISMATCH: 'The applicant may have moved, or the address may be false.',
+  ADDRESS_UNVERIFIED: 'The declared address is unproven.',
+  SANCTIONS_CLEAR: 'There is no legal barrier from sanctions.',
+  SANCTIONS_CONFIRMED: 'Onboarding a sanctioned person is prohibited.',
+  SANCTIONS_POSSIBLE: 'It may be a namesake, so the match must be cleared first.',
+  NOT_POLITICALLY_EXPOSED: 'Enhanced checks for public office are not needed.',
+  POLITICALLY_EXPOSED: 'Public office brings a higher bribery and corruption risk.',
+  NO_ADVERSE_MEDIA: 'Nothing negative is publicly reported.',
+  ADVERSE_MEDIA: 'The reports may point to past wrongdoing and need reading.',
+  HIGH_RISK_JURISDICTION: 'Extra checks are expected for this location.',
+  FUNDS_EXPLAINED: 'The origin of the money can be checked.',
+  OPAQUE_SOURCE_OF_FUNDS: 'The origin of the money is hard to verify.',
+  TURNOVER_PLAUSIBLE: 'The planned account use fits the applicant\'s income.',
+  TURNOVER_EXCEEDS_INCOME: 'More money may pass through the account than the applicant can explain.',
+  IDENTITY_CONFLICT: 'Risk cannot be judged properly until it is clear who the applicant is.',
+  NAME_VARIATION_OPEN: 'The question stays open until someone explains it.',
+  MINOR_IDENTITY_DISCREPANCY: 'On its own this is a small concern.',
+  INCOMPLETE_EVIDENCE: 'Missing evidence could hide a risk.',
+};
+const whyItMatters = (code: string): string =>
+  WHY[code] ??
+  (code.startsWith('VALID_') ? 'This part of the application is backed by evidence.'
+    : code.startsWith('MISSING_') ? 'Part of the application is unsupported until it is supplied.'
+    : 'It cannot be relied on as evidence.');
 
 const finding = (code: string, severity: Severity, message: string, ...evidence: string[]): Finding => ({
   code, severity, message, evidence,
@@ -51,14 +86,13 @@ export const mockReasoning: Reasoning = {
       if (first && problems.every((p) => p !== null)) unusable.push({ type, reason: first });
     }
 
+    const usable = required.filter((type) => !missing.includes(type) && !unusable.some((u) => u.type === type));
     const findings = [
       ...missing.map((t) => finding(`MISSING_${t.toUpperCase()}`, 'medium', `Required document missing: ${label(t)}`, 'documents')),
       ...unusable.map((u) => finding(`UNUSABLE_${u.type.toUpperCase()}`, 'medium', u.reason, `documents.${u.type}`)),
     ];
     const complete = findings.length === 0;
-    if (complete) {
-      findings.push(finding('DOCUMENTS_COMPLETE', 'info', `All ${required.length} required documents are present and usable`, 'documents'));
-    }
+    findings.push(...usable.map((t) => finding(`VALID_${t.toUpperCase()}`, 'info', `A usable ${label(t)} document was supplied`, `documents.${t}`)));
     return {
       status: complete ? 'complete' : 'incomplete',
       required, missing, unusable, findings,
@@ -119,8 +153,9 @@ export const mockReasoning: Reasoning = {
     }
 
     const inconsistent = findings.some((f) => f.severity === 'high');
-    if (findings.length === 0) {
-      findings.push(finding('IDENTITY_CONSISTENT', 'info', 'Name, date of birth and address match the evidence', 'profile', 'identity', 'documents'));
+    for (const check of checks.filter((c) => c.result === 'match')) {
+      const source = check.field === 'address' ? 'proof of address' : 'identity document';
+      findings.push(finding(`${check.field.toUpperCase()}_MATCH`, 'info', `The declared ${label(check.field)} matches the ${source}`, check.field === 'address' ? 'documents.proof_of_address' : 'identity'));
     }
     const status = inconsistent ? 'inconsistent' : checks.every((c) => c.result === 'match') ? 'consistent' : 'minor_discrepancies';
     return {
@@ -178,7 +213,14 @@ export const mockReasoning: Reasoning = {
 
     const score = Math.min(100, factors.reduce((sum, f) => sum + f.points, 0));
     const level = indicators.sanctionsScreening === 'confirmed_match' ? 'prohibited' : score >= 60 ? 'high' : score >= 25 ? 'medium' : 'low';
-    if (findings.length === 0) findings.push(finding('NO_RISK_INDICATORS', 'info', 'No risk indicators were triggered', 'riskIndicators'));
+    const clear = (triggered: string, code: string, message: string, evidence: string) => {
+      if (!factors.some((f) => f.name === triggered)) findings.push(finding(code, 'info', message, evidence));
+    };
+    if (indicators.sanctionsScreening === 'clear') findings.push(finding('SANCTIONS_CLEAR', 'info', 'Sanctions screening found no match', 'riskIndicators.sanctionsScreening'));
+    clear('POLITICALLY_EXPOSED', 'NOT_POLITICALLY_EXPOSED', 'The customer is not politically exposed', 'riskIndicators.politicallyExposed');
+    clear('ADVERSE_MEDIA', 'NO_ADVERSE_MEDIA', 'No adverse media was reported', 'riskIndicators.adverseMedia');
+    clear('OPAQUE_SOURCE_OF_FUNDS', 'FUNDS_EXPLAINED', `Source of funds is ${label(indicators.sourceOfFunds)}`, 'riskIndicators.sourceOfFunds');
+    clear('TURNOVER_EXCEEDS_INCOME', 'TURNOVER_PLAUSIBLE', 'Expected turnover is in line with declared income', 'riskIndicators.expectedMonthlyTurnover');
 
     const blind = [input.completeness, input.identity].filter((h) => h.status === 'unavailable').length;
     return {
@@ -201,6 +243,7 @@ export const mockReasoning: Reasoning = {
           f.severity === 'info' || f.code === 'NAME_VARIATION_CORROBORATED' ? ('supports_approval' as const)
           : f.severity === 'high' || f.severity === 'critical' ? ('blocks_approval' as const)
           : ('raises_concern' as const),
+        explanation: `${f.message}. ${whyItMatters(f.code)}`,
       })),
     );
 
@@ -208,12 +251,13 @@ export const mockReasoning: Reasoning = {
     const identity = input.identity.status === 'ok' ? input.identity.output : null;
     const completeness = input.completeness.status === 'ok' ? input.completeness.output : null;
     const confidence = Math.min(0.95, ...available.map((r) => r.output.confidence));
+    const authenticity = assessAuthenticity(identity);
 
     if (risk?.level === 'prohibited') {
-      return { recommendation: 'reject', basis, confidence, rationale: 'Sanctions screening returned a confirmed match, which rules out onboarding.', nextSteps: ['Escalate to the financial crime team', 'Do not tell the applicant the reason'] };
+      return { recommendation: 'reject', authenticity, basis, confidence, rationale: 'Sanctions screening returned a confirmed match, which rules out onboarding.', nextSteps: ['Escalate to the financial crime team', 'Do not tell the applicant the reason'] };
     }
     if (identity && identity.checks.filter((c) => c.field !== 'address').every((c) => c.result === 'mismatch')) {
-      return { recommendation: 'reject', basis, confidence, rationale: 'Both the name and date of birth conflict with the identity document, so identity cannot be established.', nextSteps: ['Confirm the mismatch against the original document'] };
+      return { recommendation: 'reject', authenticity, basis, confidence, rationale: 'Both the name and date of birth conflict with the identity document, so identity cannot be established.', nextSteps: ['Confirm the mismatch against the original document'] };
     }
 
     const concerns: string[] = [];
@@ -233,8 +277,20 @@ export const mockReasoning: Reasoning = {
       nextSteps.push('Carry out enhanced due diligence on the listed risk factors');
     }
     if (concerns.length > 0) {
-      return { recommendation: 'refer', basis, confidence: available.length ? confidence : 0, rationale: `A person should review this case because ${concerns.join('; ')}.`, nextSteps };
+      return { recommendation: 'refer', authenticity, basis, confidence: available.length ? confidence : 0, rationale: `A person should review this case because ${concerns.join('; ')}.`, nextSteps };
     }
-    return { recommendation: 'approve', basis, confidence, rationale: 'Documents are complete, identity is supported by the evidence and risk is low.', nextSteps: [] };
+    return { recommendation: 'approve', authenticity, basis, confidence, rationale: 'Documents are complete, identity is supported by the evidence and risk is low.', nextSteps: [] };
   },
 };
+
+function assessAuthenticity(identity: AgentOutputs['identity_consistency'] | null): RecommendationOutput['authenticity'] {
+  const of = (assessment: Authenticity, explanation: string) => ({ assessment, explanation });
+  if (!identity) return of('uncertain', 'Identity could not be checked, so nothing can be said about whether the applicant is genuine.');
+  const describe = (result: IdentityCheck['result']) => identity.checks.filter((c) => c.result === result).map((c) => label(c.field)).join(' and ');
+  if (identity.status === 'inconsistent') return of('likely_fake', `The applicant's details conflict with the evidence: ${describe('mismatch')}.`);
+  if (identity.status === 'consistent') return of('likely_genuine', 'The name, date of birth and address all agree with the evidence.');
+  if (identity.nameVariationCorroborated && identity.checks.every((c) => c.field === 'name' || c.result === 'match')) {
+    return of('likely_genuine', 'The name differs slightly, but the other documents support it and all other details agree.');
+  }
+  return of('uncertain', 'The identity details mostly agree, but at least one could not be confirmed.');
+}
