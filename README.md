@@ -20,7 +20,7 @@ npm run dev        # UI: http://localhost:5173, API: http://localhost:4000
 | `npm run build && npm start` | Serve the built UI and API together on port 4000 |
 | `npm run db:reset` | Delete the local database and recreate the sample cases |
 
-Settings are optional; see [.env.example](.env.example). The database is created and seeded on first start.
+If port 4000 is taken, copy `.env.example` to `.env` and change `PORT`. If 5173 is taken, Vite picks the next free port and prints it. All settings are optional; see [.env.example](.env.example). The database is created and seeded on first start.
 
 ### Suggested demo
 
