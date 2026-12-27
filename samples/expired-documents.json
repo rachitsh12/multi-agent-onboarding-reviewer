@@ -1,0 +1,16 @@
+{
+  "title": "Expired identity document (uploaded)",
+  "data": {
+    "customerType": "individual",
+    "profile": { "fullName": "Nadia Exampleton", "dateOfBirth": "1985-09-23", "nationality": "Northland", "email": "nadia.exampleton@example.com", "phone": "+00 555 0144" },
+    "identity": { "documentType": "driving_licence", "documentNumber": "SYN-D-200318", "nameOnDocument": "Nadia Exampleton", "dateOfBirthOnDocument": "1985-09-23", "expiryDate": "2024-02-01", "issuingCountry": "Northland" },
+    "address": { "line1": "8 Fictional Road", "city": "Testville", "postcode": "TS2 7QX", "country": "Northland" },
+    "employment": { "status": "self_employed", "organisation": "Exampleton Design", "industry": "Design", "annualIncome": 48000 },
+    "documents": [
+      { "type": "identity", "fileName": "licence.pdf", "issuedOn": "2014-02-01", "nameOnDocument": "Nadia Exampleton", "addressOnDocument": null, "legible": true },
+      { "type": "proof_of_address", "fileName": "council-letter.pdf", "issuedOn": "2024-01-10", "nameOnDocument": "Nadia Exampleton", "addressOnDocument": "8 Fictional Road, Testville, TS2 7QX", "legible": true },
+      { "type": "proof_of_income", "fileName": "tax-summary.pdf", "issuedOn": "2024-01-05", "nameOnDocument": "Nadia Exampleton", "addressOnDocument": null, "legible": false }
+    ],
+    "riskIndicators": { "politicallyExposed": false, "sanctionsScreening": "clear", "adverseMedia": false, "sourceOfFunds": "business_income", "expectedMonthlyTurnover": 5000 }
+  }
+}
